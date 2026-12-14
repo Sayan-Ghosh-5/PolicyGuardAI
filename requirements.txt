@@ -1,0 +1,25 @@
+
+# Document processing
+docling
+
+# LangChain framework and integrations
+langchain
+langchain-core
+langchain-text-splitters
+langchain-qdrant
+langchain-huggingface
+
+# Embeddings
+sentence-transformers
+
+# Vector database
+qdrant-client
+
+# Data validation and configuration
+pydantic
+pydantic-settings
+python-dotenv
+
+# Utilities
+pandas
+tqdm
