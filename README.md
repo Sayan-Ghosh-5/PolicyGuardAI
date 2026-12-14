@@ -43,9 +43,9 @@ are not mixed. Each result includes its source path and inclusive PDF page range
 ## Checks
 
 ```powershell
-python -m unittest discover -s tests -v
+python -m pytest -v
 ```
 
-The parser tests use a fake Docling converter and do not download models. A real
-PDF ingestion and persistent Qdrant smoke test also needs the Docling OCR/layout
-assets and BGE model available to the environment.
+The tests are pytest functions in `tests/`. The parser tests use a fake Docling
+converter, and the embedder tests use a fake model, so neither downloads models.
+The vector store tests use a temporary local Qdrant directory.
