@@ -20,9 +20,13 @@ pydantic
 pydantic-settings
 python-dotenv
 
+# Retrieval & reranking
+rank-bm25
+
 # Utilities
 pandas
 tqdm
+rank-bm25
 
 # Testing
 pytest

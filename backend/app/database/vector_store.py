@@ -86,12 +86,90 @@ class QdrantPolicyStore:
             logger.info("Removed %d stale chunks for document %s", len(stale_ids), document_id)
         logger.info("Upserted %d chunks into %s", len(points), self.collection)
 
-    def search(self, vector: list[float], limit: int = 5, *, document_id: str):
+    def _build_filter(
+        self,
+        *,
+        document_id: str,
+        insurer: str | None = None,
+        product_name: str | None = None,
+        heading: str | None = None,
+        page_min: int | None = None,
+        page_max: int | None = None,
+    ):
         if not document_id.strip():
             raise ValueError("Search must be scoped to one policy document_id")
-        query_filter = self._models.Filter(must=[
+        conditions = [
             self._models.FieldCondition(key="document_id", match=self._models.MatchValue(value=document_id))
-        ])
+        ]
+        for key, value in (("insurer", insurer), ("product_name", product_name), ("heading", heading)):
+            if value is not None and value.strip():
+                conditions.append(
+                    self._models.FieldCondition(key=key, match=self._models.MatchValue(value=value.strip()))
+                )
+        if page_min is not None:
+            conditions.append(
+                self._models.FieldCondition(key="page_end", range=self._models.Range(gte=page_min))
+            )
+        if page_max is not None:
+            conditions.append(
+                self._models.FieldCondition(key="page_start", range=self._models.Range(lte=page_max))
+            )
+        return self._models.Filter(must=conditions)
+
+    def fetch_chunks(
+        self,
+        *,
+        document_id: str,
+        insurer: str | None = None,
+        product_name: str | None = None,
+        heading: str | None = None,
+        page_min: int | None = None,
+        page_max: int | None = None,
+    ) -> list[dict]:
+        query_filter = self._build_filter(
+            document_id=document_id,
+            insurer=insurer,
+            product_name=product_name,
+            heading=heading,
+            page_min=page_min,
+            page_max=page_max,
+        )
+        payloads: list[dict] = []
+        offset = None
+        while True:
+            points, offset = self.client.scroll(
+                collection_name=self.collection,
+                scroll_filter=query_filter,
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            payloads.extend(point.payload for point in points if point.payload)
+            if offset is None:
+                break
+        return payloads
+
+    def search(
+        self,
+        vector: list[float],
+        limit: int = 5,
+        *,
+        document_id: str,
+        insurer: str | None = None,
+        product_name: str | None = None,
+        heading: str | None = None,
+        page_min: int | None = None,
+        page_max: int | None = None,
+    ):
+        query_filter = self._build_filter(
+            document_id=document_id,
+            insurer=insurer,
+            product_name=product_name,
+            heading=heading,
+            page_min=page_min,
+            page_max=page_max,
+        )
         response = self.client.query_points(
             collection_name=self.collection,
             query=vector,
