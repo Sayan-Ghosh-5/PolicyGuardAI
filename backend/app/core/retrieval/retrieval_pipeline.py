@@ -8,15 +8,13 @@ from typing import Any
 
 from langchain_core.documents import Document
 
-from backend.app.core.chunking.chunker import chunk_document
+from backend.app.core.chunking.chunker import InsuranceChunker
 from backend.app.core.embeddings.embedder import LocalEmbedder
-from backend.app.core.ingestion.parser import ParsedDocument, ParsedPage
 from backend.app.core.retrieval.bm25 import BM25Retriever as PayloadBM25Retriever
 from backend.app.core.retrieval.bm25 import RankedHit
 from backend.app.core.retrieval.fusion import reciprocal_rank_fusion as fuse_rrf
 from backend.app.core.retrieval.hybrid_retriever import BM25Retriever, reciprocal_rank_fusion
 from backend.app.core.retrieval.reranker import CrossEncoderReranker
-from backend.app.domains.health.schemas import PolicyMetadata
 
 logger = logging.getLogger(__name__)
 
@@ -63,43 +61,25 @@ class InsuranceRetrievalPipeline:
         reranker: CrossEncoderReranker | None = None,
         max_chars: int = 1800,
         top_k: int = 5,
-        candidate_k: int = 30,
+        candidate_k: int = 40,
     ):
         path = Path(markdown_path).expanduser().resolve()
         if not path.is_file():
             raise FileNotFoundError(f"Markdown file not found: {path}")
 
-        raw_text = path.read_text(encoding="utf-8")
-        meta = metadata or {}
-        document_id = meta.get("document_id") or hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-        policy_meta = PolicyMetadata(
-            domain=meta.get("domain", "health"),
-            insurer=meta.get("insurer") or meta.get("company_name") or "Unknown Insurer",
-            product_name=meta.get("product_name") or meta.get("plan_name") or "Unknown Plan",
-            policy_version=meta.get("policy_version") or meta.get("document_version"),
-            source_path=str(path),
-            document_id=document_id,
-        )
-
-        parsed = ParsedDocument(
-            source_path=str(path),
-            markdown=raw_text,
-            pages=(ParsedPage(page_number=1, markdown=raw_text),),
-            page_count=1,
-        )
-        self.chunks = chunk_document(parsed, policy_meta, max_chars=max_chars)
+        meta = dict(metadata or {})
+        self.chunks = InsuranceChunker(chunk_size=max_chars).create_chunks(str(path), meta)
         self.payloads = [
             {
-                "chunk_id": c.chunk_id,
-                "document_id": c.document_id,
-                "text": c.text,
-                "heading": c.heading,
-                "section": c.heading,
-                "page_start": c.page_start,
-                "page_end": c.page_end,
-                **c.metadata.model_dump(mode="json"),
+                **c.metadata,
+                "chunk_id": str(c.metadata.get("chunk_id", idx)),
+                "text": c.page_content,
+                "heading": str(c.metadata.get("section", "")),
+                "section": str(c.metadata.get("section", "")),
+                "page_start": int(c.metadata.get("page_start", 1)),
+                "page_end": int(c.metadata.get("page_end", 1)),
             }
-            for c in self.chunks
+            for idx, c in enumerate(self.chunks)
         ]
 
         self.embedder = embedder or LocalEmbedder()
